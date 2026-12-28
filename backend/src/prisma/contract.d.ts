@@ -18,7 +18,7 @@ import type {
 } from '@prisma/orm-postgres/contract-types';
 
 export type StorageHash =
-  StorageHashBase<'e0048ddf0696bd290225e4e49b638e49ce24d69fbd00bb2706856fc2054f7ddf'>;
+  StorageHashBase<'628a0d435da95544dddb6d31e7f663f218ca3df04e1c82bb4562b65e99599037'>;
 export type ExecutionHash =
   ExecutionHashBase<'15eae048f1de68ebcaac5a484cde141d85018cbfa6ec7e633b9aba876800c37a'>;
 export type ProfileHash =
@@ -425,6 +425,7 @@ type ContractBase = Omit<
                   readonly dataType: 'pg/timestamptz';
                   readonly codecId: 'pg/timestamptz-date@1';
                   readonly nullable: false;
+                  readonly default: { readonly kind: 'function'; readonly expression: 'now()' };
                   readonly typeParams: { readonly precision: 3 };
                   readonly many: false;
                 };
@@ -510,6 +511,7 @@ type ContractBase = Omit<
                   readonly dataType: 'pg/timestamptz';
                   readonly codecId: 'pg/timestamptz-date@1';
                   readonly nullable: false;
+                  readonly default: { readonly kind: 'function'; readonly expression: 'now()' };
                   readonly typeParams: { readonly precision: 3 };
                   readonly many: false;
                 };
