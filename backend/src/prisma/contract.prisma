@@ -20,7 +20,7 @@ model User {
   reading   Reading[]
 
   createdAt DateTime  @default(now())
-  updatedAt DateTime  @onUpdate(now())
+  updatedAt DateTime  @default(now()) @onUpdate(now())
 }
 
 model Reading {
@@ -33,7 +33,7 @@ model Reading {
   user      User        @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   createdAt DateTime    @default(now())
-  updatedAt DateTime    @onUpdate(now())
+  updatedAt DateTime    @default(now()) @onUpdate(now())
 
   @@unique([userId, date, slot])
   @@index([userId, date])
