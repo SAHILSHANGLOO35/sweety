@@ -17,6 +17,7 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
 
       try {
         const user = await authService.getMe();
+
         setUser(user);
       } catch {
         localStorage.removeItem("sweety_token");
@@ -32,6 +33,7 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
     const { user, token } = await authService.signin(email, password);
 
     localStorage.setItem("sweety_token", token);
+
     setUser(user);
   };
 
