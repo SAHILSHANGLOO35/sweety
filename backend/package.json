@@ -15,7 +15,8 @@
   },
   "scripts": {
     "dev": "bun --watch index.ts",
-    "contract:emit": "prisma contract emit"
+    "contract:emit": "prisma contract emit",
+    "seed": "bun ./src/prisma/seed.ts"
   },
   "peerDependencies": {
     "typescript": "^7.1.2"
