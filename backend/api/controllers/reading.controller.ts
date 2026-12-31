@@ -11,20 +11,35 @@ const slotSchema = z.enum([
   "AFTER_DINNER",
 ]);
 
+const glucoseValueSchema = z.preprocess(
+  (value) => {
+    if (value === "" || value === null || value === undefined) {
+      return undefined;
+    }
+
+    return Number(value);
+  },
+  z
+    .number({ error: "Please enter a glucose value." })
+    .int("Value must be between 40 and 600 mg/dl.")
+    .min(40, "Value must be between 40 and 600 mg/dl.")
+    .max(600, "Value must be between 40 and 600 mg/dl."),
+);
+
 const readingSchema = z.object({
-  date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+  date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Invalid date"),
   slot: slotSchema,
-  value: z.number().int().positive(),
+  value: glucoseValueSchema,
 });
 
 const updateSchema = z
   .object({
     date: z
       .string()
-      .regex(/^\d{4}-\d{2}-\d{2}$/)
+      .regex(/^\d{4}-\d{2}-\d{2}$/, "Invalid date")
       .optional(),
     slot: slotSchema.optional(),
-    value: z.number().int().positive().optional(),
+    value: glucoseValueSchema.optional(),
   })
   .refine(
     (data) => Object.keys(data).length > 0,
@@ -44,14 +59,52 @@ function parseDate(value: string): Date | null {
   return date;
 }
 
+function isFutureDate(value: string): boolean {
+  const now = new Date();
+
+  const today = [
+    now.getFullYear(),
+    String(now.getMonth() + 1).padStart(2, "0"),
+    String(now.getDate()).padStart(2, "0"),
+  ].join("-");
+
+  return value > today;
+}
+
+function getSlotName(slot: string): string {
+  const names: Record<string, string> = {
+    MORNING: "Morning",
+    AFTER_BREAKFAST: "After breakfast",
+    AFTER_LUNCH: "After lunch",
+    AFTER_DINNER: "After dinner",
+  };
+
+  return names[slot] ?? slot;
+}
+
+function isUniqueConstraintError(error: unknown): boolean {
+  return (
+    typeof error === "object" &&
+    error !== null &&
+    "code" in error &&
+    error.code === "P2002"
+  );
+}
+
 export const addReading = async (req: Request, res: Response) => {
   try {
     const result = readingSchema.safeParse(req.body);
 
     if (!result.success) {
+      const errors = z.flattenError(result.error).fieldErrors;
+
       return res.status(400).json({
-        message: "Invalid reading details",
-        errors: z.flattenError(result.error).fieldErrors,
+        message:
+          errors.value?.[0] ??
+          errors.date?.[0] ??
+          errors.slot?.[0] ??
+          "Invalid reading details",
+        errors,
       });
     }
 
@@ -61,7 +114,32 @@ export const addReading = async (req: Request, res: Response) => {
 
     if (!parsedDate) {
       return res.status(400).json({
-        message: "Invalid date",
+        message: "Invalid date.",
+      });
+    }
+
+    if (isFutureDate(date)) {
+      return res.status(400).json({
+        message: "Date cannot be in the future.",
+      });
+    }
+
+    const existingReadings = await Reading.where({
+      userId: req.userId!,
+      date: parsedDate,
+    }).all();
+
+    if (existingReadings.length >= 4) {
+      return res.status(400).json({
+        message: "You can add only 4 readings per day.",
+      });
+    }
+
+    const duplicate = existingReadings.some((reading) => reading.slot === slot);
+
+    if (duplicate) {
+      return res.status(409).json({
+        message: `You already have an ${getSlotName(slot)} reading for this date.`,
       });
     }
 
@@ -72,34 +150,31 @@ export const addReading = async (req: Request, res: Response) => {
       value,
     });
 
-    return res.status(200).json({
+    return res.status(201).json({
       success: true,
-      message: "Reading added successflly",
+      message: "Reading added successfully",
       reading,
     });
   } catch (error) {
-    if (
-      typeof error === "object" &&
-      error !== null &&
-      "code" in error &&
-      error.code === "P2002"
-    ) {
+    if (isUniqueConstraintError(error)) {
       return res.status(409).json({
-        message: "A reading already exists for this date and slot",
+        message: `You already have an ${getSlotName(req.body.slot)} reading for this date.`,
       });
     }
 
-    console.error(error);
+    console.error("Add reading error:", error);
 
     return res.status(500).json({
-      message: "Something went wrong",
+      message: "Failed to add reading. Please try again.",
     });
   }
 };
 
 export const listReadings = async (req: Request, res: Response) => {
   try {
-    const readings = await Reading.where({ userId: req.userId! })
+    const readings = await Reading.where({
+      userId: req.userId!,
+    })
       .orderBy((d) => d.date.desc())
       .all();
 
@@ -108,10 +183,10 @@ export const listReadings = async (req: Request, res: Response) => {
       readings,
     });
   } catch (error) {
-    console.error(error);
+    console.error("List readings error:", error);
 
     return res.status(500).json({
-      message: "Something went wrong",
+      message: "Failed to fetch readings.",
     });
   }
 };
@@ -121,27 +196,19 @@ export const editReading = async (req: Request, res: Response) => {
     const result = updateSchema.safeParse(req.body);
 
     if (!result.success) {
+      const errors = z.flattenError(result.error).fieldErrors;
+
       return res.status(400).json({
-        message: "Invalid update details",
-        errors: z.flattenError(result.error).fieldErrors,
+        message:
+          errors.value?.[0] ??
+          errors.date?.[0] ??
+          errors.slot?.[0] ??
+          "Invalid update details",
+        errors,
       });
     }
 
     const { date: dateInput, slot, value } = result.data;
-
-    let date: Date | undefined;
-
-    if (dateInput) {
-      const parsedDate = parseDate(dateInput);
-
-      if (!parsedDate) {
-        return res.status(400).json({
-          message: "Invalid date",
-        });
-      }
-
-      date = parsedDate;
-    }
 
     const { id } = req.params;
 
@@ -151,25 +218,67 @@ export const editReading = async (req: Request, res: Response) => {
       });
     }
 
-    const reading = await Reading.where({ id, userId: req.userId! }).first();
+    const existingReading = await Reading.where({
+      id,
+      userId: req.userId!,
+    }).first();
 
-    if (!reading) {
+    if (!existingReading) {
       return res.status(404).json({
         message: "Reading not found",
       });
     }
 
+    let date = existingReading.date;
+
+    if (dateInput) {
+      const parsedDate = parseDate(dateInput);
+
+      if (!parsedDate) {
+        return res.status(400).json({
+          message: "Invalid date.",
+        });
+      }
+
+      if (isFutureDate(dateInput)) {
+        return res.status(400).json({
+          message: "Date cannot be in the future.",
+        });
+      }
+
+      date = parsedDate;
+    }
+
+    const targetSlot = slot ?? existingReading.slot;
+
+    const readingsOnDate = await Reading.where({
+      userId: req.userId!,
+      date,
+    }).all();
+
+    const duplicate = readingsOnDate.some(
+      (reading) => reading.id !== id && reading.slot === targetSlot,
+    );
+
+    if (duplicate) {
+      return res.status(409).json({
+        message: `You already have an ${getSlotName(targetSlot)} reading for this date.`,
+      });
+    }
+
+    const otherReadings = readingsOnDate.filter((reading) => reading.id !== id);
+
+    if (otherReadings.length >= 4) {
+      return res.status(400).json({
+        message: "You can add only 4 readings per day.",
+      });
+    }
+
     const updateData = {
-      ...(date !== undefined && { date }),
+      ...(dateInput !== undefined && { date }),
       ...(slot !== undefined && { slot }),
       ...(value !== undefined && { value }),
     };
-
-    if (Object.keys(updateData).length === 0) {
-      return res.status(400).json({
-        message: "Provide at least one field to update",
-      });
-    }
 
     const updatedReading = await Reading.where({
       id,
@@ -182,21 +291,16 @@ export const editReading = async (req: Request, res: Response) => {
       reading: updatedReading,
     });
   } catch (error) {
-    if (
-      typeof error === "object" &&
-      error !== null &&
-      "code" in error &&
-      error.code === "P2002"
-    ) {
+    if (isUniqueConstraintError(error)) {
       return res.status(409).json({
-        message: "A reading already exists for this date and slot",
+        message: "A reading already exists for this date and slot.",
       });
     }
 
-    console.error(error);
+    console.error("Edit reading error:", error);
 
     return res.status(500).json({
-      message: "Something went wrong",
+      message: "Failed to update reading. Please try again.",
     });
   }
 };
@@ -228,10 +332,10 @@ export const removeReading = async (req: Request, res: Response) => {
       reading: deletedReading,
     });
   } catch (error) {
-    console.error(error);
+    console.error("Delete reading error:", error);
 
     return res.status(500).json({
-      message: "Something went wrong",
+      message: "Failed to delete reading. Please try again.",
     });
   }
 };
