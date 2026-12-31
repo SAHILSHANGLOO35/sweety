@@ -1,8 +1,8 @@
 import { Navigate, Route, Routes } from "react-router-dom";
 import { PublicRoute } from "./components/layout/PublicRoute";
-import { Signin } from "./pages/Signin";
-import Signup from "./pages/Signup";
 import { ProtectedRoute } from "./components/layout/ProtectedRoute";
+import Signup from "./pages/Signup";
+import { Signin } from "./pages/Signin";
 import Dashboard from "./pages/Dashboard";
 
 function App() {
